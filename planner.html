@@ -3,179 +3,217 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<title>AI 成长伙伴 - 训练面板</title>
+<title>AI 成长伙伴 - 今日计划</title>
+<link rel="stylesheet" href="css/style.css">
 <link rel="manifest" href="manifest.json">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="AI伙伴">
-<link rel="stylesheet" href="css/style.css">
 <style>
   .planner-page {
-    width: 100vw;
-    height: 100vh;
-    position: relative;
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
+    width: 100vw; height: 100vh;
+    position: relative; overflow: hidden;
+    display: flex; flex-direction: column;
   }
-  #starfield {
-    position: fixed;
-    top: 0; left: 0;
-    width: 100%; height: 100%;
-    z-index: 0;
-  }
-  .main-stage {
-    flex: 1;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    position: relative;
-    z-index: 1;
+  #starfield { position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: 0; }
+  #celebrate-canvas { position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: 150; pointer-events: none; }
+
+  .planner-body {
+    flex: 1; display: flex;
     margin-top: var(--topbar-h);
     margin-bottom: var(--bottombar-h);
+    position: relative; z-index: 1;
+    overflow: hidden;
   }
-  #pet-canvas {
-    width: 280px;
-    height: 280px;
+
+  /* Left: AI Pet sidebar */
+  .pet-sidebar {
+    width: 200px; flex-shrink: 0;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: flex-start;
+    padding: 24px 12px;
+    border-right: 1px solid var(--border-subtle);
   }
-  /* Task orbs orbiting the pet */
-  .orb-ring {
-    position: absolute;
-    /* Will be positioned by JS around the pet canvas center */
+  .pet-sidebar canvas { width: 160px; height: 160px; }
+  .pet-sidebar .stage-name { font-size: 0.9rem; color: var(--text-secondary); margin-top: 8px; }
+  .pet-sidebar .streak-info { font-size: 0.8rem; color: var(--text-dim); margin-top: 4px; }
+
+  /* Right: Time-period task list */
+  .schedule-area {
+    flex: 1; overflow-y: auto;
+    padding: 16px;
+    -webkit-overflow-scrolling: touch;
   }
-  .task-orb {
-    position: absolute;
-    width: 72px;
-    height: 72px;
-    border-radius: 50%;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    transition: transform 600ms cubic-bezier(0.34, 1.56, 0.64, 1),
-                opacity 400ms ease-out,
-                box-shadow 400ms ease-out;
-    -webkit-tap-highlight-color: transparent;
-  }
-  .task-orb.pending {
-    opacity: 0.4;
-    box-shadow: 0 0 12px var(--orb-color, rgba(255,255,255,0.1));
-    background: rgba(255,255,255,0.03);
-    border: 1px solid rgba(255,255,255,0.08);
-  }
-  .task-orb.done {
-    opacity: 1;
-    box-shadow: 0 0 28px var(--orb-color, rgba(255,255,255,0.3)),
-                0 0 60px var(--orb-color, rgba(255,255,255,0.1));
-    background: rgba(255,255,255,0.06);
-    border: 1px solid var(--orb-color);
-  }
-  .task-orb .orb-icon {
-    font-size: 26px;
-    line-height: 1;
-  }
-  .task-orb .orb-label {
-    font-size: 10px;
+  .period-section { margin-bottom: 20px; }
+  .period-header {
+    font-size: 1rem; font-weight: 600;
     color: var(--text-secondary);
+    margin-bottom: 8px;
+    padding-left: 4px;
+    display: flex; align-items: baseline; gap: 8px;
+  }
+  .period-header .range { font-size: 0.75rem; color: var(--text-dim); font-weight: 400; }
+
+  /* Task card */
+  .task-card {
+    display: flex; align-items: center; gap: 12px;
+    padding: 14px 16px; margin-bottom: 8px;
+    border-radius: var(--radius-md);
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    cursor: pointer;
+    transition: transform 400ms cubic-bezier(0.34, 1.56, 0.64, 1),
+                opacity 400ms ease-out,
+                border-color 400ms ease-out,
+                box-shadow 400ms ease-out,
+                background 400ms ease-out;
+    -webkit-tap-highlight-color: transparent;
+    min-height: var(--touch-min);
+  }
+  .task-card:active { transform: scale(0.97); }
+  .task-card.pending { opacity: 0.55; }
+  .task-card.done {
+    opacity: 1;
+    border-color: var(--success);
+    box-shadow: 0 0 20px rgba(74, 222, 128, 0.15);
+    background: rgba(74, 222, 128, 0.06);
+  }
+  .task-card .card-emoji {
+    font-size: 28px; width: 44px; text-align: center;
+    flex-shrink: 0;
+  }
+  .task-card .card-body { flex: 1; min-width: 0; }
+  .task-card .card-content {
+    font-size: 1rem; font-weight: 500;
+    color: var(--text-primary);
+    line-height: 1.3;
+  }
+  .task-card.pending .card-content { color: var(--text-secondary); }
+  .task-card .card-meta {
+    font-size: 0.75rem; color: var(--text-dim);
     margin-top: 2px;
   }
-  .task-orb.done .orb-label {
-    color: var(--text-primary);
+  .task-card .card-status {
+    flex-shrink: 0; min-width: 56px; text-align: center;
+    font-size: 0.8rem; color: var(--text-dim);
   }
-  /* Progress ring around done orb */
-  .check-ring {
-    position: absolute;
-    top: -4px; left: -4px;
-    right: -4px; bottom: -4px;
-    border-radius: 50%;
-    border: 2px solid var(--success);
-    opacity: 0;
-    transition: opacity 400ms;
-  }
-  .task-orb.done .check-ring {
-    opacity: 1;
-  }
-  /* Progress bar in bottom bar */
-  .progress-wrap {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-  }
-  .progress-wrap .progress-bar {
-    width: 120px;
-  }
-  .streak-badge {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-weight: 600;
-  }
-  .streak-badge .fire {
-    font-size: 20px;
-  }
-  /* Partner preview in bottom bar */
+  .task-card.done .card-status { color: var(--success); font-weight: 600; }
+
+  /* Bottom bar */
+  .bottombar .progress-wrap { display: flex; align-items: center; gap: 10px; }
+  .bottombar .progress-bar { width: 100px; }
+  .streak-badge { display: flex; align-items: center; gap: 6px; font-weight: 600; }
   .partner-preview {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    cursor: pointer;
-    padding: 4px 8px;
-    border-radius: var(--radius-sm);
+    display: flex; align-items: center; gap: 8px; cursor: pointer;
+    padding: 4px 8px; border-radius: var(--radius-sm);
     transition: background 200ms;
   }
-  .partner-preview:active {
-    background: var(--bg-surface);
-  }
+  .partner-preview:active { background: var(--bg-surface); }
   .partner-mini-ring {
-    width: 28px;
-    height: 28px;
-    border-radius: 50%;
+    width: 28px; height: 28px; border-radius: 50%;
     border: 2px solid rgba(255,255,255,0.2);
   }
-  /* Partner slide panel */
-  .partner-panel {
-    position: fixed;
-    top: 0; right: 0;
-    width: 300px;
+
+  /* Panels (partner + settings share overlay pattern) */
+  .slide-panel {
+    position: fixed; top: 0; right: 0;
     height: 100%;
-    background: rgba(10, 14, 23, 0.95);
+    background: rgba(10, 14, 23, 0.96);
     backdrop-filter: blur(30px);
     -webkit-backdrop-filter: blur(30px);
     border-left: 1px solid var(--border-subtle);
     z-index: 200;
     transform: translateX(100%);
     transition: transform 400ms cubic-bezier(0.16, 1, 0.3, 1);
-    padding: 20px;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 16px;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
   }
-  .partner-panel.open {
-    transform: translateX(0);
-  }
+  .slide-panel.open { transform: translateX(0); }
   .panel-overlay {
-    position: fixed;
-    top: 0; left: 0;
+    position: fixed; top: 0; left: 0;
     width: 100%; height: 100%;
     background: rgba(0,0,0,0.4);
-    z-index: 199;
-    opacity: 0;
-    pointer-events: none;
+    z-index: 199; opacity: 0; pointer-events: none;
     transition: opacity 400ms;
   }
-  .panel-overlay.open {
-    opacity: 1;
-    pointer-events: auto;
+  .panel-overlay.open { opacity: 1; pointer-events: auto; }
+
+  .partner-panel { width: 300px; padding: 20px; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+  .partner-task-row { display: flex; align-items: center; gap: 8px; padding: 4px 0; width: 100%; font-size: 0.9rem; }
+
+  .settings-panel { width: 360px; padding: 20px; display: flex; flex-direction: column; gap: 14px; }
+  .settings-panel h2 { font-size: 1.2rem; margin: 0; }
+  .settings-list { display: flex; flex-direction: column; gap: 6px; }
+  .settings-item {
+    display: flex; align-items: center; gap: 10px;
+    padding: 10px 12px; border-radius: var(--radius-sm);
+    background: var(--bg-surface); border: 1px solid var(--border-subtle);
   }
-  /* Celebration overlay */
-  #celebrate-canvas {
-    position: fixed;
-    top: 0; left: 0;
-    width: 100%; height: 100%;
-    z-index: 150;
-    pointer-events: none;
+  .settings-item .s-emoji { font-size: 22px; }
+  .settings-item .s-content { flex: 1; font-size: 0.9rem; min-width: 0; }
+  .settings-item .s-period { font-size: 0.75rem; color: var(--text-dim); }
+  .settings-item .s-delete {
+    width: 32px; height: 32px; border-radius: 50%;
+    border: none; background: rgba(255,80,80,0.15);
+    color: #f05050; font-size: 16px; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    flex-shrink: 0;
+  }
+  .settings-add {
+    display: flex; flex-direction: column; gap: 10px;
+    padding: 14px; border-radius: var(--radius-md);
+    background: var(--bg-surface); border: 1px dashed var(--border-subtle);
+  }
+  .settings-add select, .settings-add input {
+    width: 100%; padding: 10px 12px;
+    border-radius: var(--radius-sm);
+    background: rgba(255,255,255,0.06);
+    border: 1px solid var(--border-subtle);
+    color: var(--text-primary);
+    font-size: 0.9rem; font-family: var(--font-stack);
+  }
+  .settings-add select option { background: #1a1f2e; color: var(--text-primary); }
+  .btn-primary {
+    padding: 10px 20px; border-radius: var(--radius-sm);
+    background: var(--success); color: #0a0e17;
+    border: none; font-weight: 600; font-size: 0.9rem;
+    cursor: pointer; font-family: var(--font-stack);
+  }
+  .btn-secondary {
+    padding: 8px 16px; border-radius: var(--radius-sm);
+    background: var(--bg-surface); color: var(--text-secondary);
+    border: 1px solid var(--border-subtle); font-size: 0.85rem;
+    cursor: pointer; font-family: var(--font-stack);
+  }
+
+  /* Today records */
+  .records-section { margin-top: 8px; }
+  .records-toggle {
+    display: flex; align-items: center; gap: 6px;
+    padding: 8px 0; cursor: pointer;
+    color: var(--text-dim); font-size: 0.85rem;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .records-list { display: flex; flex-direction: column; gap: 4px; }
+  .record-item {
+    display: flex; align-items: center; gap: 8px;
+    padding: 4px 0; font-size: 0.85rem;
+    color: var(--text-secondary);
+  }
+  .record-item .r-time { color: var(--text-dim); min-width: 42px; }
+  .record-item .r-emoji { font-size: 18px; }
+  .record-item .r-content { flex: 1; }
+
+  .empty-schedule {
+    text-align: center; color: var(--text-dim);
+    padding: 60px 20px; font-size: 1rem;
+    line-height: 1.8;
+  }
+
+  @media (max-width: 600px) {
+    .pet-sidebar { width: 120px; padding: 12px 8px; }
+    .pet-sidebar canvas { width: 100px; height: 100px; }
+    .settings-panel { width: 100%; }
   }
 </style>
 </head>
@@ -187,45 +225,78 @@
   <!-- Top Bar -->
   <div class="topbar">
     <button class="icon-btn" onclick="window.location.href='index.html'">←</button>
-    <span class="text-caption">AI 成长伙伴</span>
-    <button class="icon-btn" id="btn-export" title="导出数据">📤</button>
+    <span class="text-caption" id="date-label">--</span>
+    <button class="icon-btn" id="btn-settings" title="配置任务">⚙️</button>
   </div>
 
-  <!-- Main Stage -->
-  <div class="main-stage" id="main-stage">
-    <canvas id="pet-canvas" width="300" height="300"></canvas>
-    <!-- Task orbs injected by JS -->
+  <!-- Planner Body -->
+  <div class="planner-body">
+    <div class="pet-sidebar">
+      <canvas id="pet-canvas" width="200" height="200"></canvas>
+      <div class="stage-name" id="stage-name">数据感知</div>
+      <div class="streak-info" id="streak-info">连续 0 天</div>
+    </div>
+    <div class="schedule-area" id="schedule-area"></div>
   </div>
 
   <!-- Bottom Bar -->
   <div class="bottombar">
     <div class="glass-panel">
       <div class="progress-wrap">
-        <span class="data-medium" id="progress-text">0/5</span>
+        <span class="data-medium" id="progress-text">0/0</span>
         <div class="progress-bar">
-          <div class="progress-bar-fill" id="progress-fill" style="width: 100%"></div>
+          <div class="progress-bar-fill" id="progress-fill" style="transform: scaleX(0)"></div>
         </div>
       </div>
       <div class="streak-badge">
-        <span class="fire">🔥</span>
+        <span class="fire">✨</span>
         <span class="data-medium" id="streak-num">0</span>
         <span class="text-caption">天</span>
       </div>
       <div class="partner-preview" id="partner-btn">
         <span class="text-caption">兄弟</span>
         <div class="partner-mini-ring" id="partner-ring"></div>
-        <span id="partner-progress">0/5</span>
+        <span id="partner-progress">--</span>
       </div>
     </div>
   </div>
 
-  <!-- Partner Panel Overlay -->
-  <div class="panel-overlay" id="panel-overlay"></div>
-  <div class="partner-panel" id="partner-panel">
+  <!-- Partner Panel -->
+  <div class="panel-overlay" id="partner-overlay"></div>
+  <div class="slide-panel partner-panel" id="partner-panel">
     <h2 id="partner-name">兄弟</h2>
-    <canvas id="partner-pet-canvas" width="150" height="150"></canvas>
-    <div id="partner-tasks"></div>
+    <canvas id="partner-pet-canvas" width="120" height="120"></canvas>
+    <div id="partner-tasks" style="width:100%;"></div>
     <div class="text-caption" id="partner-stats"></div>
+  </div>
+
+  <!-- Settings Panel -->
+  <div class="panel-overlay" id="settings-overlay"></div>
+  <div class="slide-panel settings-panel" id="settings-panel">
+    <div style="display:flex;align-items:center;justify-content:space-between;">
+      <h2>⚙️ 任务配置</h2>
+      <button class="icon-btn" id="btn-close-settings">✕</button>
+    </div>
+    <p class="text-caption">修改后第二天生效</p>
+    <div class="settings-list" id="settings-list"></div>
+    <div class="settings-add">
+      <select id="new-period">
+        <option value="morning">🌅 早上 (06:00-08:00)</option>
+        <option value="forenoon">☀️ 上午 (08:00-12:00)</option>
+        <option value="afternoon">🌤 下午 (14:00-17:00)</option>
+        <option value="evening">🌙 晚上 (19:00-21:00)</option>
+      </select>
+      <select id="new-type">
+        <option value="reading">📖 阅读</option>
+        <option value="exercise">🏃 运动</option>
+        <option value="homework">✏️ 作业</option>
+        <option value="chore">🧹 家务</option>
+        <option value="hobby">🎨 兴趣</option>
+      </select>
+      <input type="text" id="new-content" placeholder="任务具体内容，如：读西游记第3章" maxlength="50">
+      <button class="btn-primary" id="btn-add-template">+ 添加任务模板</button>
+    </div>
+    <button class="btn-secondary" id="btn-export" style="margin-top:auto;">📤 导出数据备份</button>
   </div>
 </div>
 

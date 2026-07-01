@@ -1,25 +1,70 @@
-import { calcAILevel, getLevelName } from './constants.js';
+import { calcAILevel, getLevelName, DEFAULT_TEMPLATES } from './constants.js';
 
 const DB_NAME = 'aiPlannerDB';
-const DB_VERSION = 1;
-const TASK_TYPES = ['reading', 'exercise', 'homework', 'chore', 'hobby'];
+const DB_VERSION = 2;
 
 function openDB() {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
     req.onupgradeneeded = (e) => {
       const db = e.target.result;
-      if (!db.objectStoreNames.contains('kids')) {
-        const kidsStore = db.createObjectStore('kids', { keyPath: 'id' });
+      const oldVersion = e.oldVersion;
+
+      // v1 schema
+      if (oldVersion < 1) {
+        if (!db.objectStoreNames.contains('kids')) {
+          db.createObjectStore('kids', { keyPath: 'id' });
+        }
+        if (!db.objectStoreNames.contains('task_logs')) {
+          const logsStore = db.createObjectStore('task_logs', { keyPath: 'id', autoIncrement: true });
+          logsStore.createIndex('kidId', 'kidId', { unique: false });
+          logsStore.createIndex('kidDate', ['kidId', 'date'], { unique: false });
+        }
       }
-      if (!db.objectStoreNames.contains('task_logs')) {
-        const logsStore = db.createObjectStore('task_logs', { keyPath: 'id', autoIncrement: true });
-        logsStore.createIndex('kidId', 'kidId', { unique: false });
-        logsStore.createIndex('kidDate', ['kidId', 'date'], { unique: false });
+
+      // v2: add task templates + new task_logs fields
+      if (oldVersion < 2) {
+        if (!db.objectStoreNames.contains('task_templates')) {
+          const templatesStore = db.createObjectStore('task_templates', { keyPath: 'id', autoIncrement: true });
+          templatesStore.createIndex('kidId', 'kidId', { unique: false });
+        }
+        // Note: existing task_logs records won't have content/timePeriod/duration
+        // Newly created tasks will include them.
       }
     };
-    req.onsuccess = (e) => resolve(e.target.result);
+    req.onsuccess = (e) => {
+      const db = e.target.result;
+      // After upgrade, seed default templates if not already present
+      seedDefaultTemplates(db).then(() => resolve(db)).catch(() => resolve(db));
+    };
     req.onerror = (e) => reject(e.target.error);
+  });
+}
+
+// Seed default templates for each kid if they don't have any yet
+function seedDefaultTemplates(db) {
+  return new Promise((resolve) => {
+    const tx = db.transaction('task_templates', 'readwrite');
+    const store = tx.objectStore('task_templates');
+    const idx = store.index('kidId');
+
+    let checked = 0;
+    [1, 2].forEach(kidId => {
+      const req = idx.getAll(kidId);
+      req.onsuccess = () => {
+        if (req.result.length === 0) {
+          DEFAULT_TEMPLATES.filter(t => t.kidId === kidId).forEach(t => {
+            store.add({ ...t });
+          });
+        }
+        checked++;
+        if (checked === 2) resolve();
+      };
+      req.onerror = () => {
+        checked++;
+        if (checked === 2) resolve();
+      };
+    });
   });
 }
 
@@ -64,6 +109,39 @@ function todayStr() {
   return new Date().toISOString().slice(0, 10);
 }
 
+// ─── Task Templates ───────────────────────────────────────────
+
+function getTemplates(db, kidId) {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('task_templates', 'readonly');
+    const idx = tx.objectStore('task_templates').index('kidId');
+    const req = idx.getAll(kidId);
+    req.onsuccess = () => resolve(req.result.filter(t => t.active));
+    req.onerror = (e) => reject(e.target.error);
+  });
+}
+
+function saveTemplate(db, template) {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('task_templates', 'readwrite');
+    const store = tx.objectStore('task_templates');
+    const req = template.id ? store.put(template) : store.add(template);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = (e) => reject(e.target.error);
+  });
+}
+
+function deleteTemplate(db, id) {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('task_templates', 'readwrite');
+    const req = tx.objectStore('task_templates').delete(id);
+    tx.oncomplete = () => resolve();
+    tx.onerror = (e) => reject(e.target.error);
+  });
+}
+
+// ─── Daily Tasks (now driven by templates) ────────────────────
+
 function getTodayTasks(db, kidId) {
   return new Promise(async (resolve, reject) => {
     const date = todayStr();
@@ -73,31 +151,58 @@ function getTodayTasks(db, kidId) {
     req.onsuccess = async () => {
       let tasks = req.result;
       if (tasks.length === 0) {
-        tasks = await createTodayTasks(db, kidId, date);
+        tasks = await generateTodayFromTemplates(db, kidId, date);
       }
+      // Sort by time period order
+      const periodOrder = ['morning', 'forenoon', 'afternoon', 'evening'];
+      tasks.sort((a, b) => {
+        const pa = periodOrder.indexOf(a.timePeriod || '');
+        const pb = periodOrder.indexOf(b.timePeriod || '');
+        if (pa !== pb) return pa - pb;
+        return (a.sortOrder || 0) - (b.sortOrder || 0);
+      });
       resolve(tasks);
     };
     req.onerror = (e) => reject(e.target.error);
   });
 }
 
-function createTodayTasks(db, kidId, date) {
-  return new Promise((resolve, reject) => {
+function generateTodayFromTemplates(db, kidId, date) {
+  return new Promise(async (resolve, reject) => {
+    const templates = await getTemplates(db, kidId);
+    if (templates.length === 0) {
+      resolve([]);
+      return;
+    }
     const tx = db.transaction('task_logs', 'readwrite');
     const store = tx.objectStore('task_logs');
     const tasks = [];
-    TASK_TYPES.forEach((type, i) => {
-      const task = { kidId, date, taskType: type, status: 'pending', doneAt: null };
+    let added = 0;
+    templates.forEach((tpl, i) => {
+      const task = {
+        kidId,
+        date,
+        taskType: tpl.taskType,
+        content: tpl.content,
+        timePeriod: tpl.timePeriod,
+        duration: null,
+        sortOrder: tpl.sortOrder,
+        status: 'pending',
+        doneAt: null,
+      };
       const req = store.add(task);
       req.onsuccess = () => {
         task.id = req.result;
         tasks.push(task);
-        if (tasks.length === TASK_TYPES.length) resolve(tasks);
+        added++;
+        if (added === templates.length) resolve(tasks);
       };
       req.onerror = (e) => reject(e.target.error);
     });
   });
 }
+
+// ─── Task Completion ──────────────────────────────────────────
 
 async function completeTask(db, kidId, taskId) {
   const tx = db.transaction(['task_logs', 'kids'], 'readwrite');
@@ -139,6 +244,41 @@ async function completeTask(db, kidId, taskId) {
   });
 }
 
+function updateTaskDuration(db, taskId, minutes) {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('task_logs', 'readwrite');
+    const store = tx.objectStore('task_logs');
+    const req = store.get(taskId);
+    req.onsuccess = () => {
+      const task = req.result;
+      if (task) {
+        task.duration = minutes;
+        store.put(task);
+      }
+    };
+    tx.oncomplete = () => resolve();
+    tx.onerror = (e) => reject(e.target.error);
+  });
+}
+
+// ─── Query Functions ──────────────────────────────────────────
+
+function getTodayRecords(db, kidId) {
+  return new Promise((resolve, reject) => {
+    const date = todayStr();
+    const tx = db.transaction('task_logs', 'readonly');
+    const idx = tx.objectStore('task_logs').index('kidDate');
+    const req = idx.getAll([kidId, date]);
+    req.onsuccess = () => {
+      const done = req.result
+        .filter(t => t.status === 'done')
+        .sort((a, b) => (a.doneAt || '').localeCompare(b.doneAt || ''));
+      resolve(done);
+    };
+    req.onerror = (e) => reject(e.target.error);
+  });
+}
+
 function getWeekLogs(db, kidId) {
   return new Promise((resolve, reject) => {
     const dates = [];
@@ -168,6 +308,8 @@ function getAllLogs(db, kidId) {
   });
 }
 
+// ─── Backup / Restore ─────────────────────────────────────────
+
 function exportBackup(db) {
   return new Promise(async (resolve, reject) => {
     const kids = await new Promise((r, j) => {
@@ -182,7 +324,13 @@ function exportBackup(db) {
       req.onsuccess = () => r(req.result);
       req.onerror = j;
     });
-    const json = JSON.stringify({ kids, logs, exportedAt: new Date().toISOString() });
+    const templates = await new Promise((r, j) => {
+      const tx = db.transaction('task_templates', 'readonly');
+      const req = tx.objectStore('task_templates').getAll();
+      req.onsuccess = () => r(req.result);
+      req.onerror = j;
+    });
+    const json = JSON.stringify({ kids, logs, templates, exportedAt: new Date().toISOString() });
     resolve(json);
   });
 }
@@ -195,8 +343,6 @@ function importBackup(db, json) {
     } catch (e) {
       return reject(new Error('Invalid backup file: not valid JSON'));
     }
-
-    // Validate backup structure before clearing existing data
     if (!data || typeof data !== 'object') {
       return reject(new Error('Invalid backup file: not an object'));
     }
@@ -204,27 +350,35 @@ function importBackup(db, json) {
       return reject(new Error('Invalid backup file: missing kids or logs arrays'));
     }
 
-    const tx = db.transaction(['kids', 'task_logs'], 'readwrite');
+    const stores = ['kids', 'task_logs'];
+    if (data.templates && Array.isArray(data.templates)) stores.push('task_templates');
+
+    const tx = db.transaction(stores, 'readwrite');
     const kidsStore = tx.objectStore('kids');
     const logsStore = tx.objectStore('task_logs');
 
-    await new Promise((r, j) => {
-      const req = kidsStore.clear();
-      req.onsuccess = r;
-      req.onerror = j;
-    });
-    await new Promise((r, j) => {
-      const req = logsStore.clear();
-      req.onsuccess = r;
-      req.onerror = j;
-    });
+    await new Promise((r, j) => { const req = kidsStore.clear(); req.onsuccess = r; req.onerror = j; });
+    await new Promise((r, j) => { const req = logsStore.clear(); req.onsuccess = r; req.onerror = j; });
 
     data.kids.forEach(k => kidsStore.put(k));
     data.logs.forEach(l => logsStore.put(l));
+
+    if (data.templates && tx.objectStoreNames.contains('task_templates')) {
+      const tplStore = tx.objectStore('task_templates');
+      await new Promise((r, j) => { const req = tplStore.clear(); req.onsuccess = r; req.onerror = j; });
+      data.templates.forEach(t => tplStore.put(t));
+    }
 
     tx.oncomplete = () => resolve();
     tx.onerror = (e) => reject(e.target.error);
   });
 }
 
-export { openDB, initKids, getKid, updateKid, getTodayTasks, completeTask, getWeekLogs, getAllLogs, exportBackup, importBackup, calcAILevel, getLevelName };
+export {
+  openDB, initKids, getKid, updateKid,
+  getTemplates, saveTemplate, deleteTemplate,
+  getTodayTasks, generateTodayFromTemplates, completeTask, updateTaskDuration,
+  getTodayRecords, getWeekLogs, getAllLogs,
+  exportBackup, importBackup,
+  calcAILevel, getLevelName,
+};

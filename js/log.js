@@ -1,5 +1,5 @@
-import { openDB, initKids, getKid, getWeekLogs, getAllLogs } from './db.js';
-import { TASK_META, TASK_ORDER } from './constants.js';
+import { openDB, initKids, getKid, getWeekLogs, getAllLogs, getTodayRecords } from './db.js';
+import { TASK_META, TASK_ORDER, TIME_PERIODS } from './constants.js';
 
 const DAY_LABELS = ['一', '二', '三', '四', '五', '六', '日'];
 
@@ -21,9 +21,38 @@ async function init() {
   await initKids(db);
   kid = await getKid(db, kidId);
 
+  renderTodayRecords();
   renderHeatmap();
   renderAbilities();
   renderComparison();
+}
+
+async function renderTodayRecords() {
+  const container = document.getElementById('today-records');
+  if (!container) return;
+  try {
+    const records = await getTodayRecords(db, kid.id);
+    if (records.length === 0) {
+      container.innerHTML = '<div class="text-caption">今日暂无完成记录</div>';
+      return;
+    }
+    container.innerHTML = records.map(r => {
+      const meta = TASK_META[r.taskType] || TASK_META.reading;
+      const time = r.doneAt ? new Date(r.doneAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) : '';
+      const periodLabel = TIME_PERIODS[r.timePeriod] ? TIME_PERIODS[r.timePeriod].label : '';
+      return `
+        <div class="record-item">
+          <span class="r-time">${time}</span>
+          <span>${meta.emoji}</span>
+          <span class="r-content">${r.content || meta.label}</span>
+          <span class="r-period">${periodLabel}</span>
+          <span>✅</span>
+        </div>
+      `;
+    }).join('');
+  } catch (e) {
+    container.innerHTML = '<div class="text-caption">加载失败</div>';
+  }
 }
 
 async function renderHeatmap() {

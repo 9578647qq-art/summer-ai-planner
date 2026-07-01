@@ -1,5 +1,5 @@
-import { openDB, initKids, getKid, getTodayTasks, completeTask, getWeekLogs } from './db.js';
-import { TASK_META, calcAILevel } from './constants.js';
+import { openDB, initKids, getKid, getTodayTasks, completeTask, getTemplates, saveTemplate, deleteTemplate, getTodayRecords, exportBackup } from './db.js';
+import { TASK_META, TIME_PERIODS, PERIOD_ORDER, calcAILevel, getLevelName } from './constants.js';
 import { AIPet } from './ai-pet.js';
 import { ParticleEngine, initStarfield } from './animations.js';
 
@@ -13,6 +13,9 @@ async function init() {
   await initKids(db);
   kid = await getKid(db, kidId);
   tasks = await getTodayTasks(db, kidId);
+
+  // Date label
+  updateDateLabel();
 
   // AI Pet
   pet = new AIPet('pet-canvas', {
@@ -28,21 +31,27 @@ async function init() {
   sfCanvas.height = window.innerHeight;
   initStarfield(sfCanvas);
 
-  // Particle engine for celebrations
+  // Particle engine
   particleEngine = new ParticleEngine('celebrate-canvas', 200);
 
-  // Render orbs
-  renderOrbs();
+  // Render schedule
+  renderSchedule();
 
   // Update UI
   updateProgress();
   updateStreak();
+  updatePetInfo();
   initPartnerPanel(kid.partnerId);
+  renderTodayRecords();
 
-  // Export button
+  // Settings
+  document.getElementById('btn-settings').addEventListener('click', openSettings);
+  document.getElementById('btn-close-settings').addEventListener('click', closeSettings);
+  document.getElementById('settings-overlay').addEventListener('click', closeSettings);
+  document.getElementById('btn-add-template').addEventListener('click', addTemplate);
   document.getElementById('btn-export').addEventListener('click', exportData);
 
-  // Animation loop for particles
+  // Particle animation loop
   function animLoop() {
     particleEngine.update();
     particleEngine.draw();
@@ -51,68 +60,121 @@ async function init() {
   animLoop();
 }
 
-function renderOrbs() {
-  const stage = document.getElementById('main-stage');
-  // Remove old orbs
-  stage.querySelectorAll('.task-orb').forEach(el => el.remove());
+// ─── Date ─────────────────────────────────────────────────────
 
-  const petCanvas = document.getElementById('pet-canvas');
-  const petRect = petCanvas.getBoundingClientRect();
-  const stageRect = stage.getBoundingClientRect();
-  const cx = petRect.left - stageRect.left + petRect.width / 2;
-  const cy = petRect.top - stageRect.top + petRect.height / 2;
-  const radius = 180;
-
-  tasks.forEach((task, i) => {
-    // Pentagon distribution
-    const angle = (Math.PI * 2 / 5) * i - Math.PI / 2;
-    const orb = document.createElement('div');
-    orb.className = `task-orb ${task.status}`;
-    orb.style.position = 'absolute';
-    orb.style.left = `${cx + Math.cos(angle) * radius - 36}px`;
-    orb.style.top = `${cy + Math.sin(angle) * radius - 36}px`;
-    orb.style.setProperty('--orb-color', TASK_META[task.taskType].color);
-    orb.innerHTML = `
-      <span class="orb-icon">${TASK_META[task.taskType].emoji}</span>
-      <span class="orb-label">${TASK_META[task.taskType].label}</span>
-      <div class="check-ring"></div>
-    `;
-    orb.addEventListener('click', () => onOrbTap(task, orb));
-    stage.appendChild(orb);
-  });
+function updateDateLabel() {
+  const now = new Date();
+  const days = ['日', '一', '二', '三', '四', '五', '六'];
+  const label = `${now.getMonth() + 1}月${now.getDate()}日 星期${days[now.getDay()]}`;
+  document.getElementById('date-label').textContent = label;
 }
 
-async function onOrbTap(task, orbEl) {
+// ─── Schedule Rendering ────────────────────────────────────────
+
+function renderSchedule() {
+  const area = document.getElementById('schedule-area');
+  area.innerHTML = '';
+
+  if (tasks.length === 0) {
+    area.innerHTML = `<div class="empty-schedule">
+      🧑‍🚀 还没有任务计划<br>
+      点击右上角 ⚙️ 来配置每天的<br>
+      学习任务和时间安排
+    </div>`;
+    return;
+  }
+
+  // Group tasks by time period
+  const grouped = {};
+  PERIOD_ORDER.forEach(p => { grouped[p] = []; });
+  tasks.forEach(t => {
+    const period = t.timePeriod || 'forenoon';
+    if (!grouped[period]) grouped[period] = [];
+    grouped[period].push(t);
+  });
+
+  // Render each period section
+  PERIOD_ORDER.forEach(period => {
+    const periodTasks = grouped[period];
+    if (!periodTasks || periodTasks.length === 0) return;
+
+    const info = TIME_PERIODS[period];
+    const section = document.createElement('div');
+    section.className = 'period-section';
+    section.innerHTML = `<div class="period-header">${info.label}<span class="range">${info.range}</span></div>`;
+
+    periodTasks.forEach(task => {
+      const meta = TASK_META[task.taskType] || TASK_META.reading;
+      const card = document.createElement('div');
+      card.className = `task-card ${task.status}`;
+      card.innerHTML = `
+        <div class="card-emoji">${meta.emoji}</div>
+        <div class="card-body">
+          <div class="card-content">${task.content || meta.label}</div>
+          <div class="card-meta">${task.status === 'done' ? formatTime(task.doneAt) : '轻点完成'}</div>
+        </div>
+        <div class="card-status">${task.status === 'done' ? '✅' : '○'}</div>
+      `;
+      card.addEventListener('click', () => onTaskTap(task, card));
+      section.appendChild(card);
+    });
+
+    area.appendChild(section);
+  });
+
+  // Records toggle after all periods
+  const recordsSection = document.createElement('div');
+  recordsSection.className = 'records-section';
+  recordsSection.innerHTML = `
+    <div class="records-toggle" id="records-toggle">
+      <span>📋</span> 今日记录 <span id="records-arrow">▸</span>
+    </div>
+    <div class="records-list" id="records-list" style="display:none;"></div>
+  `;
+  area.appendChild(recordsSection);
+  document.getElementById('records-toggle').addEventListener('click', toggleRecords);
+}
+
+function formatTime(isoStr) {
+  if (!isoStr) return '';
+  const d = new Date(isoStr);
+  return `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')} 完成`;
+}
+
+// ─── Task Tap ──────────────────────────────────────────────────
+
+async function onTaskTap(task, cardEl) {
   if (task.status === 'done') return;
 
-  // Bounce animation
-  orbEl.style.transform = 'scale(0.8)';
-  await sleep(150);
-  orbEl.style.transform = 'scale(1.1)';
-  await sleep(150);
-  orbEl.style.transform = 'scale(1.05)';
+  // Bounce
+  cardEl.style.transform = 'scale(0.95)';
+  await sleep(100);
+  cardEl.style.transform = 'scale(1.02)';
+  await sleep(100);
+  cardEl.style.transform = 'scale(1)';
 
-  // Emit particles from orb to pet
-  const orbRect = orbEl.getBoundingClientRect();
+  // Particle stream to pet
+  const cardRect = cardEl.getBoundingClientRect();
   const petCanvas = document.getElementById('pet-canvas');
   const petRect = petCanvas.getBoundingClientRect();
-  const fromX = orbRect.left + orbRect.width / 2;
-  const fromY = orbRect.top + orbRect.height / 2;
-  const toX = petRect.left + petRect.width / 2;
-  const toY = petRect.top + petRect.height / 2;
-
-  particleEngine.emitStream(fromX, fromY, toX, toY, 12, TASK_META[task.taskType].color);
+  const meta = TASK_META[task.taskType] || TASK_META.reading;
+  particleEngine.emitStream(
+    cardRect.left + cardRect.width / 2, cardRect.top + cardRect.height / 2,
+    petRect.left + petRect.width / 2, petRect.top + petRect.height / 2,
+    10, meta.color
+  );
 
   // Update DB
   const result = await completeTask(db, kid.id, task.id);
   kid = result.kid;
   task.status = 'done';
-  task.doneAt = new Date().toISOString();
+  task.doneAt = result.task.doneAt;
 
-  // Update orb appearance
-  orbEl.classList.remove('pending');
-  orbEl.classList.add('done');
-  orbEl.style.transform = 'scale(1.05)';
+  // Update card
+  cardEl.classList.remove('pending');
+  cardEl.classList.add('done');
+  cardEl.querySelector('.card-meta').textContent = formatTime(task.doneAt);
+  cardEl.querySelector('.card-status').textContent = '✅';
 
   // Feed pet
   pet.feed();
@@ -120,19 +182,22 @@ async function onOrbTap(task, orbEl) {
   // Update UI
   updateProgress();
   updateStreak();
+  updatePetInfo();
+  renderTodayRecords();
 
-  // Check all done
+  // All done?
   if (tasks.every(t => t.status === 'done')) {
     celebrateAllDone();
   }
 }
 
+// ─── Progress & Streak ─────────────────────────────────────────
+
 function updateProgress() {
   const done = tasks.filter(t => t.status === 'done').length;
   const total = tasks.length;
   document.getElementById('progress-text').textContent = `${done}/${total}`;
-  // Use transform: scaleX for smooth CSS transition animation
-  document.getElementById('progress-fill').style.transform = `scaleX(${done / total})`;
+  document.getElementById('progress-fill').style.transform = `scaleX(${total > 0 ? done / total : 0})`;
 }
 
 function updateStreak() {
@@ -140,6 +205,47 @@ function updateStreak() {
   const fireEl = document.querySelector('.streak-badge .fire');
   if (fireEl) fireEl.textContent = kid.streak >= 7 ? '🔥' : '✨';
 }
+
+function updatePetInfo() {
+  document.getElementById('stage-name').textContent = getLevelName(kid);
+  document.getElementById('streak-info').textContent = `连续 ${kid.streak} 天`;
+  pet.setLevel(calcAILevel(kid.streak, kid.totalTasks), kid.streak);
+}
+
+// ─── Today Records ─────────────────────────────────────────────
+
+async function renderTodayRecords() {
+  const list = document.getElementById('records-list');
+  if (!list) return;
+  const records = await getTodayRecords(db, kid.id);
+  if (records.length === 0) {
+    list.innerHTML = '<div class="text-caption" style="padding:4px 0;">还没有完成的任务</div>';
+    return;
+  }
+  list.innerHTML = records.map(r => {
+    const meta = TASK_META[r.taskType] || TASK_META.reading;
+    const time = r.doneAt ? new Date(r.doneAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) : '';
+    return `
+      <div class="record-item">
+        <span class="r-time">${time}</span>
+        <span class="r-emoji">${meta.emoji}</span>
+        <span class="r-content">${r.content || meta.label}</span>
+        <span class="r-done">✅</span>
+      </div>
+    `;
+  }).join('');
+}
+
+function toggleRecords() {
+  const list = document.getElementById('records-list');
+  const arrow = document.getElementById('records-arrow');
+  if (!list || !arrow) return;
+  const show = list.style.display === 'none';
+  list.style.display = show ? 'flex' : 'none';
+  arrow.textContent = show ? '▾' : '▸';
+}
+
+// ─── Partner Panel ─────────────────────────────────────────────
 
 async function initPartnerPanel(partnerId) {
   try {
@@ -152,7 +258,6 @@ async function initPartnerPanel(partnerId) {
     ring.style.borderColor = partner.color;
     ring.style.boxShadow = `0 0 8px rgba(${hexToRgb(partner.color)}, 0.4)`;
 
-    // Setup partner panel click
     const partnerPet = new AIPet('partner-pet-canvas', {
       color: partner.color,
       level: calcAILevel(partner.streak, partner.totalTasks),
@@ -161,29 +266,27 @@ async function initPartnerPanel(partnerId) {
     partnerPet.start();
 
     document.getElementById('partner-name').textContent = partner.name;
+    const meta = TASK_META;
     document.getElementById('partner-tasks').innerHTML = partnerTasks.map(t => `
-      <div style="display:flex;align-items:center;gap:8px;padding:4px 0;">
-        <span>${TASK_META[t.taskType].emoji}</span>
+      <div class="partner-task-row">
+        <span>${(meta[t.taskType] || meta.reading).emoji}</span>
         <span>${t.status === 'done' ? '✅' : '○'}</span>
-        <span>${TASK_META[t.taskType].label}</span>
+        <span style="flex:1;">${t.content || (meta[t.taskType] || meta.reading).label}</span>
       </div>
     `).join('');
     document.getElementById('partner-stats').textContent =
-      `${partner.name} · 累计 ${partner.totalTasks} 条数据 · 连续 ${partner.streak} 天`;
+      `${partner.name} · 累计 ${partner.totalTasks} 条 · 连续 ${partner.streak} 天`;
 
-    // Panel toggle
     const panel = document.getElementById('partner-panel');
-    const overlay = document.getElementById('panel-overlay');
+    const overlay = document.getElementById('partner-overlay');
     document.getElementById('partner-btn').addEventListener('click', () => {
-      panel.classList.add('open');
-      overlay.classList.add('open');
+      panel.classList.add('open'); overlay.classList.add('open');
     });
     overlay.addEventListener('click', () => {
-      panel.classList.remove('open');
-      overlay.classList.remove('open');
+      panel.classList.remove('open'); overlay.classList.remove('open');
     });
   } catch (e) {
-    console.warn('Partner panel init failed:', e);
+    // Partner not yet initialized, that's ok
   }
 }
 
@@ -194,20 +297,91 @@ function hexToRgb(hex) {
   return `${r},${g},${b}`;
 }
 
+// ─── Settings Panel ────────────────────────────────────────────
+
+async function openSettings() {
+  document.getElementById('settings-panel').classList.add('open');
+  document.getElementById('settings-overlay').classList.add('open');
+  await renderSettingsList();
+}
+
+function closeSettings() {
+  document.getElementById('settings-panel').classList.remove('open');
+  document.getElementById('settings-overlay').classList.remove('open');
+}
+
+async function renderSettingsList() {
+  const list = document.getElementById('settings-list');
+  const templates = await getTemplates(db, kid.id);
+  const periodLabels = { morning: '🌅早上', forenoon: '☀️上午', afternoon: '🌤下午', evening: '🌙晚上' };
+
+  list.innerHTML = templates.map(t => {
+    const meta = TASK_META[t.taskType] || TASK_META.reading;
+    return `
+      <div class="settings-item">
+        <span class="s-period">${periodLabels[t.timePeriod] || t.timePeriod}</span>
+        <span class="s-emoji">${meta.emoji}</span>
+        <span class="s-content">${t.content}</span>
+        <button class="s-delete" data-id="${t.id}">✕</button>
+      </div>
+    `;
+  }).join('');
+
+  // Delete buttons
+  list.querySelectorAll('.s-delete').forEach(btn => {
+    btn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const id = parseInt(btn.dataset.id);
+      await deleteTemplate(db, id);
+      await renderSettingsList();
+    });
+  });
+}
+
+async function addTemplate() {
+  const timePeriod = document.getElementById('new-period').value;
+  const taskType = document.getElementById('new-type').value;
+  const content = document.getElementById('new-content').value.trim();
+
+  if (!content) {
+    alert('请输入任务内容');
+    return;
+  }
+
+  // Get max sort order for this period
+  const templates = await getTemplates(db, kid.id);
+  const periodTemplates = templates.filter(t => t.timePeriod === timePeriod);
+  const maxOrder = periodTemplates.length > 0
+    ? Math.max(...periodTemplates.map(t => t.sortOrder || 0))
+    : -1;
+
+  await saveTemplate(db, {
+    kidId: kid.id,
+    content,
+    timePeriod,
+    taskType,
+    sortOrder: maxOrder + 1,
+    active: true,
+  });
+
+  document.getElementById('new-content').value = '';
+  await renderSettingsList();
+}
+
+// ─── Celebration ───────────────────────────────────────────────
+
 function celebrateAllDone() {
   const petCanvas = document.getElementById('pet-canvas');
   const petRect = petCanvas.getBoundingClientRect();
   const cx = petRect.left + petRect.width / 2;
   const cy = petRect.top + petRect.height / 2;
   particleEngine.emit(cx, cy, 80, '#ffffff', { speed: 8, life: 2, decay: 0.015, size: 4, glow: true });
-  // Color burst
   particleEngine.emit(cx, cy, 40, kid.color, { speed: 6, life: 1.8, decay: 0.018, size: 5, glow: true });
 }
 
-function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+// ─── Export ────────────────────────────────────────────────────
 
 async function exportData() {
-  const { exportBackup } = await import('./db.js');
   const json = await exportBackup(db);
   const blob = new Blob([json], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
@@ -217,5 +391,7 @@ async function exportData() {
   a.click();
   URL.revokeObjectURL(url);
 }
+
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
 
 init();

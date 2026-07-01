@@ -16,9 +16,17 @@
     overflow-y: auto;
     padding: calc(var(--topbar-h) + 20px) 20px 40px;
   }
-  .log-page h2 {
-    margin: 24px 0 16px;
+  .log-page h2 { margin: 24px 0 16px; }
+  /* Today Records */
+  .today-records { padding: 16px 20px; }
+  .today-records .record-item {
+    display: flex; align-items: center; gap: 8px;
+    padding: 6px 0; font-size: 0.9rem;
+    color: var(--text-primary);
   }
+  .today-records .r-time { color: var(--text-dim); min-width: 48px; font-size: 0.8rem; }
+  .today-records .r-content { flex: 1; }
+  .today-records .r-period { color: var(--text-dim); font-size: 0.75rem; }
   /* Heatmap */
   .heatmap-grid {
     display: grid;
@@ -143,6 +151,11 @@
     <button class="icon-btn" onclick="window.location.href='index.html'">←</button>
     <span class="text-caption">训练日志</span>
     <div></div>
+  </div>
+
+  <h2>📋 今日记录</h2>
+  <div class="glass-panel today-records" id="today-records" style="margin: 0 12px;">
+    <div class="text-caption">加载中...</div>
   </div>
 
   <h2>📊 本周热力图</h2>
