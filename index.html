@@ -4,6 +4,10 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>AI 成长伙伴</title>
+<link rel="manifest" href="manifest.json">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="AI伙伴">
 <link rel="stylesheet" href="css/style.css">
 <style>
   .welcome-page {
@@ -114,6 +118,21 @@ async function init() {
   petGege.start();
   petDidi.start();
 
+  // Generate PWA icon
+  const iconCanvas = document.createElement('canvas');
+  iconCanvas.width = 192; iconCanvas.height = 192;
+  const ictx = iconCanvas.getContext('2d');
+  ictx.fillStyle = '#0a0e17';
+  ictx.beginPath(); ictx.roundRect(0, 0, 192, 192, 38); ictx.fill();
+  ictx.fillStyle = '#f0a040';
+  ictx.beginPath(); ictx.arc(96, 96, 45, 0, Math.PI*2); ictx.fill();
+  ictx.fillStyle = 'white';
+  ictx.beginPath(); ictx.arc(96, 96, 18, 0, Math.PI*2); ictx.fill();
+  const iconUrl = iconCanvas.toDataURL();
+  const link = document.createElement('link');
+  link.rel = 'icon'; link.href = iconUrl;
+  document.head.appendChild(link);
+
   // Info display
   document.getElementById('stage-gege').textContent = getLevelName(gege);
   document.getElementById('count-gege').textContent = `${gege.totalTasks} 条数据`;
@@ -183,6 +202,11 @@ function initStarfield(canvas) {
 }
 
 init();
+</script>
+<script>
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/summer-ai-planner/sw.js');
+}
 </script>
 </body>
 </html>

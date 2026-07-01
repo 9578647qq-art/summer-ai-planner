@@ -1,0 +1,10 @@
+{
+  "name": "AI 成长伙伴",
+  "short_name": "AI伙伴",
+  "start_url": "/summer-ai-planner/",
+  "display": "standalone",
+  "background_color": "#0a0e17",
+  "theme_color": "#0a0e17",
+  "orientation": "landscape-primary",
+  "icons": []
+}
