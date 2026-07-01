@@ -152,7 +152,7 @@ function initStarfield(canvas) {
   canvas.width = window.innerWidth;
   canvas.height = window.innerHeight;
   const ctx = canvas.getContext('2d');
-  const stars = Array.from({ length: 150 }, () => ({
+  const stars = Array.from({ length: 120 }, () => ({
     x: Math.random() * canvas.width,
     y: Math.random() * canvas.height,
     r: Math.random() * 1.5 + 0.5,
@@ -171,9 +171,15 @@ function initStarfield(canvas) {
       ctx.fillStyle = `rgba(255,255,255,${s.alpha})`;
       ctx.fill();
     });
-    requestAnimationFrame(draw);
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      requestAnimationFrame(draw);
+    }
   }
-  draw();
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    draw(); // draw once, no animation
+  } else {
+    draw(); // starts the rAF loop
+  }
 }
 
 init();
