@@ -1,0 +1,154 @@
+/* === Design Tokens === */
+:root {
+  --bg-deep: #0a0e17;
+  --bg-surface: rgba(255, 255, 255, 0.04);
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --text-primary: rgba(255, 255, 255, 0.92);
+  --text-secondary: rgba(255, 255, 255, 0.55);
+  --text-dim: rgba(255, 255, 255, 0.30);
+  --accent-gege: #f0a040;
+  --accent-didi: #40a0f0;
+  --accent-gege-glow: rgba(240, 160, 64, 0.3);
+  --accent-didi-glow: rgba(64, 160, 240, 0.3);
+  --success: #4ade80;
+
+  --task-reading: #f0c040;
+  --task-exercise: #f06040;
+  --task-homework: #9060f0;
+  --task-chore: #40d0a0;
+  --task-hobby: #f060a0;
+
+  --radius-sm: 12px;
+  --radius-md: 20px;
+  --radius-lg: 28px;
+
+  --font-stack: -apple-system, "SF Pro Display", "SF Pro Text", sans-serif;
+  --touch-min: 60px;
+  --topbar-h: 48px;
+  --bottombar-h: 56px;
+}
+
+/* === Reset === */
+*, *::before, *::after {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg-deep);
+  color: var(--text-primary);
+  font-family: var(--font-stack);
+  font-variant-numeric: tabular-nums;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: manipulation;
+}
+
+/* === Glass Panel === */
+.glass-panel {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border-radius: var(--radius-md);
+}
+
+/* === Top/Bottom Bars === */
+.topbar {
+  position: fixed;
+  top: 0; left: 0; right: 0;
+  height: var(--topbar-h);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 16px;
+  z-index: 100;
+  background: rgba(10, 14, 23, 0.6);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.bottombar {
+  position: fixed;
+  bottom: 0; left: 0; right: 0;
+  height: var(--bottombar-h);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 20px;
+  z-index: 100;
+}
+
+.bottombar .glass-panel {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 16px;
+  border-radius: var(--radius-md) var(--radius-md) 0 0;
+}
+
+/* === Buttons === */
+.icon-btn {
+  width: var(--touch-min);
+  height: var(--touch-min);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 24px;
+  color: var(--text-secondary);
+  background: none;
+  border: none;
+  cursor: pointer;
+  border-radius: 50%;
+  transition: background 200ms, color 200ms;
+}
+.icon-btn:active {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+}
+
+/* === Progress Bar === */
+.progress-bar {
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(255,255,255,0.08);
+  overflow: hidden;
+}
+.progress-bar-fill {
+  height: 100%;
+  border-radius: 2px;
+  background: var(--success);
+  transition: width 500ms ease-out;
+}
+
+/* === Page Transitions === */
+.page-enter {
+  animation: pageIn 400ms ease-in-out forwards;
+}
+@keyframes pageIn {
+  from { opacity: 0; transform: scale(0.96); }
+  to   { opacity: 1; transform: scale(1); }
+}
+
+/* === Responsive Text === */
+h1 { font-size: clamp(1.5rem, 4vw, 2.5rem); font-weight: 600; }
+h2 { font-size: clamp(1.2rem, 3vw, 1.8rem); font-weight: 500; }
+.data-large { font-size: clamp(2rem, 6vw, 4rem); font-weight: 700; }
+.data-medium { font-size: clamp(1rem, 2.5vw, 1.5rem); font-weight: 600; }
+.text-caption { font-size: 0.85rem; color: var(--text-secondary); }
+
+/* === Reduced Motion === */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
