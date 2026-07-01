@@ -1,3 +1,5 @@
+import { calcAILevel, getLevelName } from './constants.js';
+
 const DB_NAME = 'aiPlannerDB';
 const DB_VERSION = 1;
 const TASK_TYPES = ['reading', 'exercise', 'homework', 'chore', 'hobby'];
@@ -116,7 +118,6 @@ async function completeTask(db, kidId, taskId) {
 
   const date = task.date;
   if (kid.lastActiveDate) {
-    const last = new Date(kid.lastActiveDate);
     const yesterday = new Date(date);
     yesterday.setDate(yesterday.getDate() - 1);
     const yesterdayStr = yesterday.toISOString().slice(0, 10);
@@ -129,6 +130,7 @@ async function completeTask(db, kidId, taskId) {
     kid.streak = 1;
   }
   kid.lastActiveDate = date;
+  kid.aiLevel = calcAILevel(kid.streak, kid.totalTasks);
   kidsStore.put(kid);
 
   return new Promise((resolve, reject) => {
@@ -187,7 +189,21 @@ function exportBackup(db) {
 
 function importBackup(db, json) {
   return new Promise(async (resolve, reject) => {
-    const data = JSON.parse(json);
+    let data;
+    try {
+      data = JSON.parse(json);
+    } catch (e) {
+      return reject(new Error('Invalid backup file: not valid JSON'));
+    }
+
+    // Validate backup structure before clearing existing data
+    if (!data || typeof data !== 'object') {
+      return reject(new Error('Invalid backup file: not an object'));
+    }
+    if (!Array.isArray(data.kids) || !Array.isArray(data.logs)) {
+      return reject(new Error('Invalid backup file: missing kids or logs arrays'));
+    }
+
     const tx = db.transaction(['kids', 'task_logs'], 'readwrite');
     const kidsStore = tx.objectStore('kids');
     const logsStore = tx.objectStore('task_logs');
@@ -209,18 +225,6 @@ function importBackup(db, json) {
     tx.oncomplete = () => resolve();
     tx.onerror = (e) => reject(e.target.error);
   });
-}
-
-// Recalculate AI level from totalTasks and streak
-function calcAILevel(streak) {
-  if (streak >= 42) return 4;
-  if (streak >= 21) return 3;
-  if (streak >= 7) return 2;
-  return 1;
-}
-
-function getLevelName(level) {
-  return ['', '数据感知', '规律识别', '智能涌现', '完整形态'][level];
 }
 
 export { openDB, initKids, getKid, updateKid, getTodayTasks, completeTask, getWeekLogs, getAllLogs, exportBackup, importBackup, calcAILevel, getLevelName };

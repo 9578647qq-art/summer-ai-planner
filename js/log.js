@@ -1,22 +1,14 @@
 import { openDB, initKids, getKid, getWeekLogs, getAllLogs } from './db.js';
+import { TASK_META, TASK_ORDER } from './constants.js';
 
-const TASK_META = {
-  reading:  { emoji: '📖', label: '阅读', color: '#f0c040' },
-  exercise: { emoji: '🏃', label: '运动', color: '#f06040' },
-  homework: { emoji: '✏️', label: '作业', color: '#9060f0' },
-  chore:    { emoji: '🧹', label: '家务', color: '#40d0a0' },
-  hobby:    { emoji: '🎨', label: '兴趣', color: '#f060a0' },
-};
-
-const TASK_ORDER = ['reading', 'exercise', 'homework', 'chore', 'hobby'];
 const DAY_LABELS = ['一', '二', '三', '四', '五', '六', '日'];
 
+// Dual-path ability thresholds: streak OR totalTasks
 const ABILITIES = [
-  { name: '数据感知', streak: 0, desc: '开始收集你的第一份成长数据' },
-  { name: '规律识别', streak: 7, desc: 'AI 识别出你的日常节奏' },
-  { name: '智能提醒', streak: 14, desc: 'AI 学会在合适的时间提醒你' },
-  { name: '成长预测', streak: 21, desc: 'AI 能预测你的成长轨迹' },
-  { name: '完整形态', streak: 30, desc: 'AI 伙伴进化到最终形态' },
+  { name: '数据感知', streak: 0, totalTasks: 0, desc: '开始收集你的第一份成长数据' },
+  { name: '规律识别', streak: 7, totalTasks: 35, desc: 'AI 识别出你的日常节奏' },
+  { name: '智能涌现', streak: 21, totalTasks: 105, desc: 'AI 能主动提醒和推荐' },
+  { name: '完整形态', streak: 42, totalTasks: 210, desc: 'AI 伙伴进化到最终形态' },
 ];
 
 let db, kid;
@@ -79,8 +71,11 @@ async function renderHeatmap() {
 function renderAbilities() {
   const tree = document.getElementById('ability-tree');
   tree.innerHTML = ABILITIES.map((a, i) => {
-    const unlocked = kid.streak >= a.streak;
-    const remaining = Math.max(0, a.streak - kid.streak);
+    // Dual-path check: unlocked if either streak OR totalTasks meets threshold
+    const unlocked = kid.streak >= a.streak || kid.totalTasks >= a.totalTasks;
+    const streakRemaining = Math.max(0, a.streak - kid.streak);
+    const tasksRemaining = Math.max(0, a.totalTasks - kid.totalTasks);
+    const remaining = Math.min(streakRemaining, tasksRemaining);
     return `
       <div class="ability-node">
         <div class="ability-dot ${unlocked ? 'unlocked' : 'locked'}">
@@ -89,7 +84,7 @@ function renderAbilities() {
         <div class="ability-info">
           <div class="ability-name">${a.name}</div>
           <div class="ability-hint">
-            ${unlocked ? a.desc : `还差 ${remaining} 天 · ${a.desc}`}
+            ${unlocked ? a.desc : `还差 ${remaining} ${streakRemaining < tasksRemaining ? '天' : '个任务'} · ${a.desc}`}
           </div>
         </div>
       </div>

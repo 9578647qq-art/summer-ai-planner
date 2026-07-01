@@ -1,14 +1,7 @@
 import { openDB, initKids, getKid, getTodayTasks, completeTask, getWeekLogs } from './db.js';
+import { TASK_META, calcAILevel } from './constants.js';
 import { AIPet } from './ai-pet.js';
-import { ParticleEngine } from './animations.js';
-
-const TASK_META = {
-  reading:  { emoji: '📖', label: '阅读', color: '#f0c040' },
-  exercise: { emoji: '🏃', label: '运动', color: '#f06040' },
-  homework: { emoji: '✏️', label: '作业', color: '#9060f0' },
-  chore:    { emoji: '🧹', label: '家务', color: '#40d0a0' },
-  hobby:    { emoji: '🎨', label: '兴趣', color: '#f060a0' },
-};
+import { ParticleEngine, initStarfield } from './animations.js';
 
 let db, kid, pet, particleEngine, tasks = [];
 
@@ -24,7 +17,7 @@ async function init() {
   // AI Pet
   pet = new AIPet('pet-canvas', {
     color: kid.color,
-    level: calcLevel(kid.streak),
+    level: calcAILevel(kid.streak, kid.totalTasks),
     streak: kid.streak,
   });
   pet.start();
@@ -56,13 +49,6 @@ async function init() {
     requestAnimationFrame(animLoop);
   }
   animLoop();
-}
-
-function calcLevel(streak) {
-  if (streak >= 42) return 4;
-  if (streak >= 21) return 3;
-  if (streak >= 7) return 2;
-  return 1;
 }
 
 function renderOrbs() {
@@ -145,7 +131,8 @@ function updateProgress() {
   const done = tasks.filter(t => t.status === 'done').length;
   const total = tasks.length;
   document.getElementById('progress-text').textContent = `${done}/${total}`;
-  document.getElementById('progress-fill').style.width = `${(done / total) * 100}%`;
+  // Use transform: scaleX for smooth CSS transition animation
+  document.getElementById('progress-fill').style.transform = `scaleX(${done / total})`;
 }
 
 function updateStreak() {
@@ -168,7 +155,7 @@ async function initPartnerPanel(partnerId) {
     // Setup partner panel click
     const partnerPet = new AIPet('partner-pet-canvas', {
       color: partner.color,
-      level: calcLevel(partner.streak),
+      level: calcAILevel(partner.streak, partner.totalTasks),
       streak: partner.streak,
     });
     partnerPet.start();
@@ -218,31 +205,6 @@ function celebrateAllDone() {
 }
 
 function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
-
-function initStarfield(canvas) {
-  const ctx = canvas.getContext('2d');
-  const stars = Array.from({ length: 100 }, () => ({
-    x: Math.random() * canvas.width,
-    y: Math.random() * canvas.height,
-    r: Math.random() * 1.2 + 0.4,
-    alpha: Math.random() * 0.4 + 0.1,
-    speed: Math.random() * 0.2 + 0.05,
-    phase: Math.random() * Math.PI * 2,
-  }));
-  function draw() {
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    stars.forEach(s => {
-      s.alpha += (Math.sin(Date.now() * 0.0008 * s.speed + s.phase) + 1) * 0.003;
-      s.alpha = Math.max(0.05, Math.min(0.6, s.alpha));
-      ctx.beginPath();
-      ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
-      ctx.fillStyle = `rgba(255,255,255,${s.alpha})`;
-      ctx.fill();
-    });
-    requestAnimationFrame(draw);
-  }
-  draw();
-}
 
 async function exportData() {
   const { exportBackup } = await import('./db.js');
