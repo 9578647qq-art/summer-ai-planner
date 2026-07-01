@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ai-planner-v1';
+const CACHE_NAME = 'ai-planner-v2';
 const PRECACHE_URLS = [
   '/summer-ai-planner/',
   '/summer-ai-planner/index.html',
@@ -6,6 +6,7 @@ const PRECACHE_URLS = [
   '/summer-ai-planner/log.html',
   '/summer-ai-planner/css/style.css',
   '/summer-ai-planner/js/db.js',
+  '/summer-ai-planner/js/constants.js',
   '/summer-ai-planner/js/ai-pet.js',
   '/summer-ai-planner/js/planner.js',
   '/summer-ai-planner/js/log.js',
